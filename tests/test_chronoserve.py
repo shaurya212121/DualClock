@@ -1,0 +1,149 @@
+"""CPU verification tests for ChronoServe engine, scheduler, and official adapter."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from benchmarks.benchmark_a import run_trace
+from benchmarks.correctness import run_oracle_single_request
+from engine.model import MockCausalLM, ModelRunner
+from optimizations.chunked_prefill import AdaptiveChunkedPrefill
+from optimizations.continuous_batching import BatchedDecoder
+from optimizations.speculative_decode import AdaptiveSpeculativeDecoder
+from scheduler.adaptive import ChronoScheduler
+from submission import make_engine
+
+
+@dataclass
+class DummyContext:
+    target: Any
+    device: str = "cpu"
+    eos_id: int = 0
+    max_active: int = 8
+    draft: Any = None
+
+
+def test_submission_contract_optimized_and_ablation() -> None:
+    model = MockCausalLM()
+    ctx = DummyContext(target=model)
+
+    for variant in ("optimized", "ablation"):
+        engine = make_engine(ctx, variant)
+        emitted = {}
+
+        def emit(rid: str, tok: int) -> None:
+            emitted.setdefault(rid, []).append(tok)
+
+        reqs = [
+            {"request_id": "r1", "arrival_ms": 0.0, "prompt_ids": [1, 2, 3, 4, 5], "output_tokens": 6},
+            {"request_id": "r2", "arrival_ms": 0.0, "prompt_ids": [10, 20, 30], "output_tokens": 4},
+        ]
+        engine.step(reqs, emit)
+        while engine.has_work():
+            engine.step([], emit)
+
+        runner = ModelRunner(model, "cpu")
+        assert emitted["r1"] == run_oracle_single_request(runner, reqs[0]["prompt_ids"], 6)
+        assert emitted["r2"] == run_oracle_single_request(runner, reqs[1]["prompt_ids"], 4)
+
+
+def test_batched_decode_matches_single_oracle() -> None:
+    model = MockCausalLM()
+    runner = ModelRunner(model, "cpu")
+
+    prompts = [[3, 7, 11, 15], [2, 4, 6, 8, 10, 12, 14]]
+    caches = []
+    last_tokens = []
+    for p in prompts:
+        import torch
+        from engine.kv_cache import KVCacheManager
+
+        c = KVCacheManager.new_cache()
+        inp = torch.tensor([p], dtype=torch.long)
+        logits, c = runner.forward_target(inp, past_key_values=c)
+        caches.append(c)
+        last_tokens.append(int(torch.argmax(logits[0, -1, :]).item()))
+
+    items = [
+        (last_tokens[0], caches[0], len(prompts[0])),
+        (last_tokens[1], caches[1], len(prompts[1])),
+    ]
+    batched_out = BatchedDecoder.step_batch(runner, items, "cpu")
+
+    expected_0 = run_oracle_single_request(runner, prompts[0], 2)
+    expected_1 = run_oracle_single_request(runner, prompts[1], 2)
+    assert [last_tokens[0], batched_out[0][0]] == expected_0
+    assert [last_tokens[1], batched_out[1][0]] == expected_1
+
+
+def test_adaptive_chunk_sizes() -> None:
+    ctrl = AdaptiveChunkedPrefill(min_chunk=32, default_chunk=128, max_chunk=512)
+    assert ctrl.choose_chunk_size(400, active_decodes=4, waiting_prefills=1) == 32
+    assert ctrl.choose_chunk_size(400, active_decodes=1, waiting_prefills=1) == 64
+    assert ctrl.choose_chunk_size(400, active_decodes=0, waiting_prefills=1) == 400
+
+
+def test_speculative_decode_exact_rollback_with_mismatched_draft() -> None:
+    target = MockCausalLM(vocab_size=256, hidden_size=16)
+    # Different seed/weights -> draft will frequently disagree and trigger rollback
+    draft = MockCausalLM(vocab_size=256, hidden_size=16)
+    draft.proj = -draft.proj
+    runner = ModelRunner(target, "cpu", draft_model=draft)
+
+    ctx = DummyContext(target=target, draft=draft)
+    engine = make_engine(ctx, "optimized")
+    emitted = {}
+    reqs = [{"request_id": "spec1", "arrival_ms": 0.0, "prompt_ids": [5, 9, 13, 17, 21], "output_tokens": 12}]
+    engine.step(reqs, lambda rid, tok: emitted.setdefault(rid, []).append(tok))
+    while engine.has_work():
+        engine.step([], lambda rid, tok: emitted.setdefault(rid, []).append(tok))
+
+    expected = run_oracle_single_request(ModelRunner(target, "cpu"), reqs[0]["prompt_ids"], 12)
+    assert emitted["spec1"] == expected
+
+
+def test_chrono_scheduler_decode_urgency_guard() -> None:
+    sched = ChronoScheduler(itg_budget_ms=40.0)
+    dec = {"d1": {"last_emit_ms": 10.0, "remaining_tokens": 5}}
+    pref = {"p1": {"remaining_prompt": 500, "arrival_ms": 40.0}}
+    decision = sched.decide(now_ms=42.0, decode_states=dec, prefill_states=pref)
+    assert decision.run_decode_batch is True
+    assert decision.run_prefill is False
+    assert decision.reason == "decode_urgency_guard"
+
+
+def test_trace_replay_baseline_ablation_optimized_exactness() -> None:
+    target = MockCausalLM()
+    runner = ModelRunner(target, "cpu")
+    reqs = [
+        {"request_id": "a", "arrival_ms": 0.0, "prompt_ids": list(range(1, 30)), "output_tokens": 8},
+        {"request_id": "b", "arrival_ms": 0.0, "prompt_ids": list(range(5, 160)), "output_tokens": 6},
+        {"request_id": "c", "arrival_ms": 1.0, "prompt_ids": list(range(10, 50)), "output_tokens": 8},
+    ]
+    for mode in ("baseline", "ablation", "optimized"):
+        res = run_trace(runner, reqs, mode=mode)
+        assert res["exactness"]["exact_fraction"] == 1.0
+        assert res["metrics"]["total_tokens"] == 22
+
+
+def test_fastapi_endpoints() -> None:
+    from fastapi.testclient import TestClient
+    from backend.main import app
+
+    client = TestClient(app)
+    r_health = client.get("/api/health")
+    assert r_health.status_code == 200
+    assert r_health.json()["status"] == "online"
+
+    r_ui = client.get("/")
+    assert r_ui.status_code == 200
+    assert "CHRONOSERVE" in r_ui.text
+
+    r_run = client.post("/api/benchmark/run", json={"workload": "pressure", "mode": "optimized"})
+    assert r_run.status_code == 200
+    body = r_run.json()
+    assert body["exactness"]["exact_fraction"] == 1.0
+    assert len(body["timeline"]) > 0
