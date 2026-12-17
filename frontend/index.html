@@ -1,139 +1,652 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChronoServe — Dual-Clock Inference Control Centre</title>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
-    body { background: #07090e; color: #e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; }
-    .panel { background: #0e131d; border: 1px solid #1e293b; border-radius: 10px; }
-    .cyan-glow { box-shadow: 0 0 18px rgba(34, 211, 238, 0.12); }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :root {
+      --bg: #090d14;
+      --surface: #0d131d;
+      --card: #111824;
+      --card-hover: #152332;
+      --line: #222d3b;
+      --text: #f0f4fa;
+      --muted: #96a5b7;
+      --mint: #55e4bf;
+      --mint-dim: #14272b;
+      --mint-border: #28504b;
+      --red: #ff959e;
+      --amber: #f4c977;
+      --blue: #7ab8ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', 'Segoe UI', sans-serif;
+      color-scheme: dark;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .positive { color: var(--mint); }
+    .negative { color: var(--red); }
+
+    /* Custom subtle dark scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #0b1018; }
+    ::-webkit-scrollbar-thumb { background: #233042; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #31435c; }
+
+    /* Topbar matching StreamQuant */
+    .topbar {
+      height: 64px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 0 24px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+    }
+    .brand span { color: var(--mint); margin-left: -9px; }
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      background: #15352f;
+      border: 1px solid #235848;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      color: var(--mint);
+    }
+    .top-divider { width: 1px; height: 22px; background: var(--line); }
+    .workspace-label { color: var(--muted); font-size: 13px; }
+    .top-controls {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .control-pill {
+      border: 1px solid #253645;
+      border-radius: 8px;
+      background: #111d28;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      color: #c7d5e5;
+      font-size: 13px;
+    }
+    .control-pill select {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-size: 13px;
+      outline: none;
+      cursor: pointer;
+    }
+    .control-pill select option { background: #111824; color: var(--text); }
+    .run-btn {
+      background: #15352f;
+      border: 1px solid #285f50;
+      color: var(--mint);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .run-btn:hover { background: #1b463d; }
+    .run-btn:disabled { opacity: 0.5; cursor: wait; }
+    .env-tag {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #191d28;
+      border: 1px solid #2b3446;
+      color: var(--amber);
+    }
+
+    /* Main 2-column layout */
+    .layout {
+      max-width: 1680px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      min-height: calc(100vh - 64px);
+    }
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--line);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .rail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 8px;
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .nav-list { display: grid; gap: 4px; }
+    .nav-item {
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-align: left;
+      border-radius: 8px;
+      background: transparent;
+      padding: 9px 10px;
+      font-size: 13.5px;
+      color: #c5d1e0;
+      cursor: pointer;
+    }
+    .nav-item:hover { background: var(--card-hover); }
+    .nav-item.active {
+      background: var(--mint-dim);
+      border-color: var(--mint-border);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .nav-item.active .dot { background: var(--mint); }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: #334155; }
+
+    .req-list { display: grid; gap: 5px; }
+    .req-row {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--card);
+      padding: 8px 9px;
+      display: grid;
+      grid-template-columns: 30px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 9px;
+    }
+    .monogram {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 12px;
+      background: #1b2838;
+      color: var(--blue);
+      border: 1px solid #2b3f57;
+    }
+    .monogram.steady { background: #142b28; color: var(--mint); border-color: #235048; }
+    .req-title { font-size: 12.5px; font-weight: 600; color: var(--text); }
+    .req-sub { font-size: 11px; color: var(--muted); }
+    .req-badge { font-size: 11px; color: var(--mint); }
+
+    /* Content area */
+    .content {
+      padding: 22px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); font-weight: 500; }
+    .kpi-value { font-size: 24px; font-weight: 700; margin-top: 6px; letter-spacing: -0.5px; }
+    .kpi-delta { font-size: 11.5px; margin-top: 5px; color: var(--muted); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 16px;
+    }
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 600; color: var(--text); }
+    .card-sub { font-size: 12px; color: var(--muted); }
+
+    .chart-wrap {
+      position: relative;
+      width: 100%;
+      height: 220px;
+    }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: #0b1018;
+      border: 1px solid #2c3a4f;
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 11.5px;
+      color: var(--text);
+      display: none;
+      z-index: 10;
+      white-space: nowrap;
+    }
+
+    /* Comparison Bars */
+    .comp-list { display: grid; gap: 13px; }
+    .comp-row { display: grid; gap: 6px; }
+    .comp-head { display: flex; justify-content: space-between; font-size: 12.5px; }
+    .bar-track {
+      height: 8px;
+      background: #090d14;
+      border: 1px solid #1e2836;
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 99px; transition: width 0.3s ease; }
+
+    /* Table */
+    .table-wrap {
+      max-height: 280px;
+      overflow: auto;
+      border: 1px solid #1a2330;
+      border-radius: 8px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      background: #0d131d;
+      color: var(--muted);
+      font-weight: 600;
+      text-align: left;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    td {
+      padding: 7px 12px;
+      border-bottom: 1px solid #161f2c;
+      color: #d6e0ec;
+    }
+    tr:hover td { background: #141d2b; }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      border: 1px solid #263346;
+      background: #131c29;
+    }
+    .tag.guard { color: var(--amber); border-color: #4a3b1f; background: #1f190f; }
+    .tag.batch { color: var(--mint); border-color: #214a40; background: #102420; }
+    .tag.burst { color: var(--blue); border-color: #264266; background: #101b29; }
+
+    @media (max-width: 1050px) {
+      .layout { grid-template-columns: 1fr; }
+      .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
-<body class="min-h-screen flex flex-col">
-  <header class="border-b border-slate-800 bg-[#0b0f17] px-6 py-3 flex items-center justify-between">
-    <div class="flex items-center gap-3">
-      <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></div>
-      <span class="font-bold tracking-wider text-lg text-white">CHRONOSERVE</span>
-      <span class="text-xs px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 mono">ENGINE ONLINE</span>
-      <span id="env-badge" class="text-xs px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 mono">SIMULATION (CPU MOCK)</span>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>
+        </svg>
+      </div>
+      Chrono<span>Serve</span>
     </div>
-    <div class="text-xs text-slate-400 mono">Target: Qwen2.5-1.5B (FP16) | Draft: Qwen2.5-0.5B | Target GPU: Colab T4</div>
+    <div class="top-divider"></div>
+    <div class="workspace-label">Dual-Clock Inference Control Centre · <span class="mono">Qwen2.5-1.5B (FP16)</span></div>
+
+    <div class="top-controls">
+      <span class="env-tag mono">CPU MOCK RUNTIME</span>
+      <div class="control-pill">
+        <span style="color:var(--muted)">Trace</span>
+        <select id="workload" onchange="runBenchmark()">
+          <option value="pressure">Benchmark B · Streaming Pressure</option>
+          <option value="burst">Benchmark A · Burst</option>
+        </select>
+      </div>
+      <div class="control-pill">
+        <span style="color:var(--muted)">Engine</span>
+        <select id="mode" onchange="runBenchmark()">
+          <option value="optimized">Optimized (ChronoScheduler)</option>
+          <option value="ablation">Ablation (Batched + Fixed 128)</option>
+          <option value="baseline">Baseline (FIFO Sequential)</option>
+        </select>
+      </div>
+      <button id="run-btn" class="run-btn" onclick="runBenchmark()">Run Replay</button>
+    </div>
   </header>
 
-  <main class="flex-1 p-6 grid grid-cols-12 gap-5 max-w-7xl w-full mx-auto">
-    <aside class="col-span-12 md:col-span-3 space-y-4">
-      <div class="panel p-4 space-y-3">
-        <div class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Run Experiment</div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Workload Trace</label>
-          <select id="workload" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-sm">
-            <option value="burst">Benchmark A · Burst (TTFT)</option>
-            <option value="pressure">Benchmark B · Streaming Pressure (ITG)</option>
-          </select>
+  <div class="layout">
+    <aside class="sidebar">
+      <div>
+        <div class="rail-head"><span>Views</span><span class="mono" style="color:var(--mint)">LIVE</span></div>
+        <div class="nav-list" style="margin-top:8px">
+          <button class="nav-item active" onclick="setTab('overview', this)"><span>Overview &amp; Latency</span><span class="dot"></span></button>
+          <button class="nav-item" onclick="setTab('comparison', this)"><span>Ablation &amp; Baseline</span><span class="dot"></span></button>
+          <button class="nav-item" onclick="setTab('timeline', this)"><span>Scheduler Trace</span><span class="dot"></span></button>
         </div>
-        <div>
-          <label class="block text-xs text-slate-400 mb-1">Engine Variant</label>
-          <select id="mode" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-sm">
-            <option value="optimized">Optimized (ChronoScheduler + Batch + Spec)</option>
-            <option value="ablation">Ablation (Batched Decode + Fixed 128 Prefill)</option>
-            <option value="baseline">Baseline (FIFO Sequential + 128 Prefill)</option>
-          </select>
-        </div>
-        <button id="run-btn" onclick="runBenchmark()" class="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold py-2 rounded text-sm transition">
-          Execute Replay
-        </button>
       </div>
 
-      <div class="panel p-4 space-y-2 text-xs">
-        <div class="uppercase tracking-wider text-slate-400 font-semibold">Architecture Modules</div>
-        <div class="flex justify-between"><span>ChronoScheduler</span><span class="text-cyan-400 mono">ACTIVE</span></div>
-        <div class="flex justify-between"><span>Continuous Batching</span><span class="text-cyan-400 mono">ACTIVE</span></div>
-        <div class="flex justify-between"><span>Adaptive Prefill</span><span class="text-cyan-400 mono">32..512</span></div>
-        <div class="flex justify-between"><span>Speculative Draft</span><span class="text-emerald-400 mono">EXACT</span></div>
+      <div>
+        <div class="rail-head"><span>Engine Mechanisms</span><span class="mono">v1.0</span></div>
+        <div class="req-list" style="margin-top:8px">
+          <div class="req-row">
+            <div class="monogram steady">CS</div>
+            <div><div class="req-title">ChronoScheduler</div><div class="req-sub">Age + ITG urgency guard</div></div>
+            <div class="req-badge mono">ON</div>
+          </div>
+          <div class="req-row">
+            <div class="monogram steady">CB</div>
+            <div><div class="req-title">Decode Batching</div><div class="req-sub">Left-padded DynamicCache</div></div>
+            <div class="req-badge mono">ON</div>
+          </div>
+          <div class="req-row">
+            <div class="monogram">AP</div>
+            <div><div class="req-title">Adaptive Prefill</div><div class="req-sub">Chunk 32..512 tokens</div></div>
+            <div class="req-badge mono">ON</div>
+          </div>
+          <div class="req-row">
+            <div class="monogram">SD</div>
+            <div><div class="req-title">Speculative Draft</div><div class="req-sub">0.5B draft + KV rollback</div></div>
+            <div class="req-badge mono">EXACT</div>
+          </div>
+        </div>
       </div>
     </aside>
 
-    <section class="col-span-12 md:col-span-9 space-y-5">
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="panel p-4 cyan-glow">
-          <div class="text-xs text-slate-400">p95 TTFT</div>
-          <div id="m-ttft" class="text-2xl font-bold text-cyan-400 mono mt-1">-- ms</div>
+    <main class="content">
+      <section class="kpi-grid">
+        <div class="card">
+          <div class="kpi-label">p95 Time to First Token (TTFT)</div>
+          <div id="k-ttft" class="kpi-value mono">-- ms</div>
+          <div id="k-ttft-delta" class="kpi-delta">Waiting for replay</div>
         </div>
-        <div class="panel p-4">
-          <div class="text-xs text-slate-400">p95 Worst ITG</div>
-          <div id="m-itg" class="text-2xl font-bold text-sky-400 mono mt-1">-- ms</div>
+        <div class="card">
+          <div class="kpi-label">p95 Worst Inter-Token Gap (ITG)</div>
+          <div id="k-itg" class="kpi-value mono">-- ms</div>
+          <div id="k-itg-delta" class="kpi-delta">Waiting for replay</div>
         </div>
-        <div class="panel p-4">
-          <div class="text-xs text-slate-400">Throughput</div>
-          <div id="m-tps" class="text-2xl font-bold text-emerald-400 mono mt-1">-- tok/s</div>
+        <div class="card">
+          <div class="kpi-label">Throughput</div>
+          <div id="k-tps" class="kpi-value mono">-- tok/s</div>
+          <div id="k-makespan" class="kpi-delta">Makespan: -- ms</div>
         </div>
-        <div class="panel p-4">
-          <div class="text-xs text-slate-400">Greedy Exactness</div>
-          <div id="m-exact" class="text-2xl font-bold text-emerald-400 mono mt-1">--%</div>
+        <div class="card">
+          <div class="kpi-label">Greedy Oracle Exactness</div>
+          <div id="k-exact" class="kpi-value mono positive">--%</div>
+          <div id="k-steps" class="kpi-delta">0 scheduler steps</div>
         </div>
-      </div>
+      </section>
 
-      <div class="panel p-4">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="text-sm font-semibold text-white">Live GPU Scheduling Timeline</h2>
-          <span id="step-count" class="text-xs text-slate-400 mono">0 steps</span>
+      <section id="sec-overview" class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Step-by-Step Batching &amp; Chunk Dynamics</div>
+              <div class="card-sub">Hover over any step to inspect decode batch size vs prefill chunk</div>
+            </div>
+            <div class="mono" style="font-size:11.5px;color:var(--muted)">
+              <span style="color:var(--mint)">&#9632; Decode Batch</span> &nbsp;
+              <span style="color:var(--amber)">&#9632; Prefill Chunk</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="step-chart" width="100%" height="220"></svg>
+            <div id="chart-tip" class="chart-tooltip mono"></div>
+          </div>
         </div>
-        <div class="overflow-x-auto max-h-72 overflow-y-auto">
-          <table class="w-full text-left text-xs mono">
-            <thead class="text-slate-400 border-b border-slate-800">
+
+        <div class="card" id="sec-comparison">
+          <div class="card-head">
+            <div>
+              <div class="card-title">Controlled Comparison (Practice Suite)</div>
+              <div class="card-sub" id="comp-sub">Baseline vs Ablation vs Optimized</div>
+            </div>
+          </div>
+          <div id="comp-bars" class="comp-list"></div>
+        </div>
+      </section>
+
+      <section id="sec-timeline" class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-title">ChronoScheduler Execution Trace</div>
+            <div class="card-sub">Every GPU step decision with elapsed timestamp and active batch composition</div>
+          </div>
+          <span id="trace-badge" class="mono" style="font-size:12px;color:var(--mint)">--</span>
+        </div>
+        <div class="table-wrap">
+          <table class="mono">
+            <thead>
               <tr>
-                <th class="py-1.5">Step</th>
-                <th class="py-1.5">t (ms)</th>
-                <th class="py-1.5">Decode Batch</th>
-                <th class="py-1.5">Prefill Chunk</th>
-                <th class="py-1.5">Scheduler Decision</th>
+                <th>Step</th>
+                <th>Elapsed (ms)</th>
+                <th>Decode Batch</th>
+                <th>Prefill Chunk</th>
+                <th>Scheduler Policy Decision</th>
               </tr>
             </thead>
-            <tbody id="timeline-body" class="divide-y divide-slate-800/60"></tbody>
+            <tbody id="timeline-body"></tbody>
           </table>
         </div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 
   <script>
+    let practiceCache = null;
+
+    function setTab(tab, btn) {
+      document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+      btn.classList.add('active');
+      if (tab === 'timeline') {
+        document.getElementById('sec-timeline').scrollIntoView({ behavior: 'smooth' });
+      } else if (tab === 'comparison') {
+        document.getElementById('sec-comparison').scrollIntoView({ behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+
+    function renderComparison(workload) {
+      const container = document.getElementById('comp-bars');
+      const data = practiceCache?.workloads?.[workload];
+      if (!data) {
+        container.innerHTML = '<div style="color:var(--muted);font-size:12px">No practice.json loaded.</div>';
+        return;
+      }
+      const metricKey = workload === 'pressure' ? 'p95_itg_ms' : 'p95_ttft_ms';
+      const metricLabel = workload === 'pressure' ? 'p95 Worst ITG (ms)' : 'p95 TTFT (ms)';
+      document.getElementById('comp-sub').textContent = `${workload.toUpperCase()} · Lower ${metricLabel} is better`;
+
+      const variants = [
+        { key: 'baseline', label: 'Baseline (FIFO Sequential)', color: '#64748b' },
+        { key: 'ablation', label: 'Ablation (Batched + Fixed 128)', color: '#f4c977' },
+        { key: 'optimized', label: 'Optimized (ChronoScheduler)', color: '#55e4bf' },
+      ];
+      const maxVal = Math.max(...variants.map(v => data[v.key]?.metrics?.[metricKey] || 1));
+
+      container.innerHTML = variants.map(v => {
+        const m = data[v.key]?.metrics || {};
+        const val = m[metricKey] ?? 0;
+        const pct = Math.min(100, Math.round((val / maxVal) * 100));
+        return `
+          <div class="comp-row">
+            <div class="comp-head">
+              <span>${v.label}</span>
+              <span class="mono" style="color:${v.color}">${val} ms · ${m.tokens_per_sec ?? 0} tok/s</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${pct}%;background:${v.color}"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStepChart(timeline) {
+      const svg = document.getElementById('step-chart');
+      const tip = document.getElementById('chart-tip');
+      const W = svg.clientWidth || 680;
+      const H = 220;
+      const pad = { l: 34, r: 16, t: 14, b: 26 };
+      const plotW = W - pad.l - pad.r;
+      const plotH = H - pad.t - pad.b;
+
+      if (!timeline || timeline.length === 0) {
+        svg.innerHTML = '';
+        return;
+      }
+
+      const maxBatch = Math.max(8, ...timeline.map(d => d.decode_batch));
+      const maxChunk = Math.max(128, ...timeline.map(d => d.prefill_chunk));
+      const n = timeline.length;
+      const barW = Math.max(4, Math.min(18, plotW / n - 3));
+
+      let html = '';
+      // Horizontal gridlines
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.t + (plotH * i) / 4;
+        const val = Math.round(maxBatch * (1 - i / 4));
+        html += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#1c2533" stroke-width="1"/>`;
+        html += `<text x="${pad.l - 6}" y="${y + 4}" text-anchor="end" fill="#64748b" font-size="10" font-family="JetBrains Mono">${val}</text>`;
+      }
+
+      // Prefill bars (amber, scaled) + Decode line (mint)
+      let pts = [];
+      timeline.forEach((d, idx) => {
+        const x = pad.l + (idx + 0.5) * (plotW / n);
+        const chunkH = (d.prefill_chunk / maxChunk) * plotH;
+        const batchY = pad.t + plotH - (d.decode_batch / maxBatch) * plotH;
+        pts.push(`${x.toFixed(1)},${batchY.toFixed(1)}`);
+
+        if (d.prefill_chunk > 0) {
+          html += `<rect x="${(x - barW / 2).toFixed(1)}" y="${(pad.t + plotH - chunkH).toFixed(1)}" width="${barW.toFixed(1)}" height="${chunkH.toFixed(1)}" rx="2" fill="#f4c977" fill-opacity="0.32" stroke="#f4c977" stroke-opacity="0.65"/>`;
+        }
+      });
+
+      html += `<polyline fill="none" stroke="#55e4bf" stroke-width="2" points="${pts.join(' ')}"/>`;
+      timeline.forEach((d, idx) => {
+        const x = pad.l + (idx + 0.5) * (plotW / n);
+        const batchY = pad.t + plotH - (d.decode_batch / maxBatch) * plotH;
+        html += `<circle cx="${x.toFixed(1)}" cy="${batchY.toFixed(1)}" r="3.2" fill="#55e4bf"/>`;
+        html += `<rect class="hover-col" data-idx="${idx}" x="${(pad.l + idx * (plotW / n)).toFixed(1)}" y="${pad.t}" width="${(plotW / n).toFixed(1)}" height="${plotH}" fill="transparent" style="cursor:crosshair"/>`;
+      });
+
+      svg.innerHTML = html;
+      svg.querySelectorAll('.hover-col').forEach(el => {
+        el.addEventListener('mousemove', e => {
+          const d = timeline[Number(el.dataset.idx)];
+          tip.style.display = 'block';
+          tip.style.left = Math.min(W - 210, e.offsetX + 12) + 'px';
+          tip.style.top = Math.max(8, e.offsetY - 36) + 'px';
+          tip.innerHTML = `Step ${d.step} (${d.t_ms} ms)<br>Decode Batch: <b style="color:var(--mint)">${d.decode_batch}</b> · Prefill: <b style="color:var(--amber)">${d.prefill_chunk}</b><br><span style="color:var(--muted)">${d.reason}</span>`;
+        });
+        el.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+      });
+    }
+
     async function runBenchmark() {
       const btn = document.getElementById('run-btn');
       btn.disabled = true;
       btn.textContent = 'Running...';
       try {
+        if (!practiceCache) {
+          const pr = await fetch('/api/benchmark/practice');
+          practiceCache = await pr.json();
+        }
         const workload = document.getElementById('workload').value;
         const mode = document.getElementById('mode').value;
+        renderComparison(workload);
+
         const res = await fetch('/api/benchmark/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ workload, mode, enable_draft: true })
         });
         const data = await res.json();
-        document.getElementById('m-ttft').textContent = data.metrics.p95_ttft_ms + ' ms';
-        document.getElementById('m-itg').textContent = data.metrics.p95_itg_ms + ' ms';
-        document.getElementById('m-tps').textContent = data.metrics.tokens_per_sec + ' tok/s';
-        document.getElementById('m-exact').textContent = Math.round(data.exactness.exact_fraction * 100) + '%';
-        document.getElementById('step-count').textContent = data.steps + ' steps';
+        const m = data.metrics;
+        const base = practiceCache?.workloads?.[workload]?.baseline?.metrics;
+
+        document.getElementById('k-ttft').textContent = m.p95_ttft_ms + ' ms';
+        document.getElementById('k-itg').textContent = m.p95_itg_ms + ' ms';
+        document.getElementById('k-tps').textContent = m.tokens_per_sec + ' tok/s';
+        document.getElementById('k-makespan').textContent = `Makespan: ${m.makespan_ms} ms`;
+        document.getElementById('k-exact').textContent = Math.round(data.exactness.exact_fraction * 100) + '%';
+        document.getElementById('k-steps').textContent = `${data.steps} scheduler steps · ${m.total_tokens} tokens`;
+        document.getElementById('trace-badge').textContent = `${mode.toUpperCase()} · ${workload.toUpperCase()}`;
+
+        if (base) {
+          const ttftDiff = ((m.p95_ttft_ms - base.p95_ttft_ms) / Math.max(0.01, base.p95_ttft_ms)) * 100;
+          const itgDiff = ((m.p95_itg_ms - base.p95_itg_ms) / Math.max(0.01, base.p95_itg_ms)) * 100;
+          const tEl = document.getElementById('k-ttft-delta');
+          tEl.textContent = `${ttftDiff > 0 ? '+' : ''}${ttftDiff.toFixed(1)}% vs baseline`;
+          tEl.className = 'kpi-delta ' + (ttftDiff <= 0 ? 'positive' : 'negative');
+
+          const iEl = document.getElementById('k-itg-delta');
+          iEl.textContent = `${itgDiff > 0 ? '+' : ''}${itgDiff.toFixed(1)}% vs baseline`;
+          iEl.className = 'kpi-delta ' + (itgDiff <= 0 ? 'positive' : 'negative');
+        }
+
+        renderStepChart(data.timeline);
 
         const tbody = document.getElementById('timeline-body');
-        tbody.innerHTML = data.timeline.map(row => `
-          <tr class="hover:bg-slate-900/60">
-            <td class="py-1 text-slate-300">${row.step}</td>
-            <td class="py-1 text-slate-400">${row.t_ms}</td>
-            <td class="py-1 text-cyan-400">${row.decode_batch}</td>
-            <td class="py-1 text-amber-300">${row.prefill_chunk}</td>
-            <td class="py-1 text-slate-300">${row.reason}</td>
-          </tr>
-        `).join('');
+        tbody.innerHTML = data.timeline.map(row => {
+          const cls = row.reason.includes('guard') ? 'guard' : (row.reason.includes('burst') ? 'burst' : 'batch');
+          return `
+            <tr>
+              <td>#${row.step}</td>
+              <td style="color:var(--muted)">${row.t_ms}</td>
+              <td style="color:var(--mint)">${row.decode_batch}</td>
+              <td style="color:var(--amber)">${row.prefill_chunk}</td>
+              <td><span class="tag ${cls}">${row.reason}</span></td>
+            </tr>
+          `;
+        }).join('');
       } finally {
         btn.disabled = false;
-        btn.textContent = 'Execute Replay';
+        btn.textContent = 'Run Replay';
       }
     }
+
     runBenchmark();
   </script>
 </body>
