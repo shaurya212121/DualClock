@@ -1,0 +1,111 @@
+{
+  "environment": "cpu_mock",
+  "workloads": {
+    "burst": {
+      "baseline": {
+        "metrics": {
+          "p50_ttft_ms": 237.449,
+          "p95_ttft_ms": 340.708,
+          "p95_itg_ms": 57.144,
+          "makespan_ms": 448.696,
+          "tokens_per_sec": 213.95,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 24
+      },
+      "ablation": {
+        "metrics": {
+          "p50_ttft_ms": 164.768,
+          "p95_ttft_ms": 239.563,
+          "p95_itg_ms": 41.509,
+          "makespan_ms": 319.542,
+          "tokens_per_sec": 300.43,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 24
+      },
+      "optimized": {
+        "metrics": {
+          "p50_ttft_ms": 112.84,
+          "p95_ttft_ms": 257.585,
+          "p95_itg_ms": 36.898,
+          "makespan_ms": 354.771,
+          "tokens_per_sec": 270.6,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 32
+      }
+    },
+    "pressure": {
+      "baseline": {
+        "metrics": {
+          "p50_ttft_ms": 42.991,
+          "p95_ttft_ms": 184.314,
+          "p95_itg_ms": 45.071,
+          "makespan_ms": 267.286,
+          "tokens_per_sec": 359.17,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 23
+      },
+      "ablation": {
+        "metrics": {
+          "p50_ttft_ms": 40.636,
+          "p95_ttft_ms": 176.039,
+          "p95_itg_ms": 38.73,
+          "makespan_ms": 253.286,
+          "tokens_per_sec": 379.02,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 23
+      },
+      "optimized": {
+        "metrics": {
+          "p50_ttft_ms": 50.098,
+          "p95_ttft_ms": 246.856,
+          "p95_itg_ms": 15.666,
+          "makespan_ms": 273.808,
+          "tokens_per_sec": 350.61,
+          "total_tokens": 96
+        },
+        "exactness": {
+          "total": 6,
+          "exact_matches": 6,
+          "exact_fraction": 1.0,
+          "mismatches": []
+        },
+        "steps": 24
+      }
+    }
+  }
+}
