@@ -140,7 +140,7 @@ def test_fastapi_endpoints() -> None:
 
     r_ui = client.get("/")
     assert r_ui.status_code == 200
-    assert "CHRONOSERVE" in r_ui.text
+    assert "ChronoServe" in r_ui.text
 
     r_run = client.post("/api/benchmark/run", json={"workload": "pressure", "mode": "optimized"})
     assert r_run.status_code == 200
