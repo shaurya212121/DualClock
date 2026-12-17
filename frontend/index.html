@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChronoServe — Dual-Clock Inference Control Centre</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #07090e; color: #e2e8f0; font-family: ui-sans-serif, system-ui, sans-serif; }
+    .panel { background: #0e131d; border: 1px solid #1e293b; border-radius: 10px; }
+    .cyan-glow { box-shadow: 0 0 18px rgba(34, 211, 238, 0.12); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <header class="border-b border-slate-800 bg-[#0b0f17] px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse"></div>
+      <span class="font-bold tracking-wider text-lg text-white">CHRONOSERVE</span>
+      <span class="text-xs px-2 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-800 mono">ENGINE ONLINE</span>
+      <span id="env-badge" class="text-xs px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-800 mono">SIMULATION (CPU MOCK)</span>
+    </div>
+    <div class="text-xs text-slate-400 mono">Target: Qwen2.5-1.5B (FP16) | Draft: Qwen2.5-0.5B | Target GPU: Colab T4</div>
+  </header>
+
+  <main class="flex-1 p-6 grid grid-cols-12 gap-5 max-w-7xl w-full mx-auto">
+    <aside class="col-span-12 md:col-span-3 space-y-4">
+      <div class="panel p-4 space-y-3">
+        <div class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Run Experiment</div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Workload Trace</label>
+          <select id="workload" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-sm">
+            <option value="burst">Benchmark A · Burst (TTFT)</option>
+            <option value="pressure">Benchmark B · Streaming Pressure (ITG)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Engine Variant</label>
+          <select id="mode" class="w-full bg-slate-900 border border-slate-700 rounded px-3 py-1.5 text-sm">
+            <option value="optimized">Optimized (ChronoScheduler + Batch + Spec)</option>
+            <option value="ablation">Ablation (Batched Decode + Fixed 128 Prefill)</option>
+            <option value="baseline">Baseline (FIFO Sequential + 128 Prefill)</option>
+          </select>
+        </div>
+        <button id="run-btn" onclick="runBenchmark()" class="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold py-2 rounded text-sm transition">
+          Execute Replay
+        </button>
+      </div>
+
+      <div class="panel p-4 space-y-2 text-xs">
+        <div class="uppercase tracking-wider text-slate-400 font-semibold">Architecture Modules</div>
+        <div class="flex justify-between"><span>ChronoScheduler</span><span class="text-cyan-400 mono">ACTIVE</span></div>
+        <div class="flex justify-between"><span>Continuous Batching</span><span class="text-cyan-400 mono">ACTIVE</span></div>
+        <div class="flex justify-between"><span>Adaptive Prefill</span><span class="text-cyan-400 mono">32..512</span></div>
+        <div class="flex justify-between"><span>Speculative Draft</span><span class="text-emerald-400 mono">EXACT</span></div>
+      </div>
+    </aside>
+
+    <section class="col-span-12 md:col-span-9 space-y-5">
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="panel p-4 cyan-glow">
+          <div class="text-xs text-slate-400">p95 TTFT</div>
+          <div id="m-ttft" class="text-2xl font-bold text-cyan-400 mono mt-1">-- ms</div>
+        </div>
+        <div class="panel p-4">
+          <div class="text-xs text-slate-400">p95 Worst ITG</div>
+          <div id="m-itg" class="text-2xl font-bold text-sky-400 mono mt-1">-- ms</div>
+        </div>
+        <div class="panel p-4">
+          <div class="text-xs text-slate-400">Throughput</div>
+          <div id="m-tps" class="text-2xl font-bold text-emerald-400 mono mt-1">-- tok/s</div>
+        </div>
+        <div class="panel p-4">
+          <div class="text-xs text-slate-400">Greedy Exactness</div>
+          <div id="m-exact" class="text-2xl font-bold text-emerald-400 mono mt-1">--%</div>
+        </div>
+      </div>
+
+      <div class="panel p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-white">Live GPU Scheduling Timeline</h2>
+          <span id="step-count" class="text-xs text-slate-400 mono">0 steps</span>
+        </div>
+        <div class="overflow-x-auto max-h-72 overflow-y-auto">
+          <table class="w-full text-left text-xs mono">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-1.5">Step</th>
+                <th class="py-1.5">t (ms)</th>
+                <th class="py-1.5">Decode Batch</th>
+                <th class="py-1.5">Prefill Chunk</th>
+                <th class="py-1.5">Scheduler Decision</th>
+              </tr>
+            </thead>
+            <tbody id="timeline-body" class="divide-y divide-slate-800/60"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    async function runBenchmark() {
+      const btn = document.getElementById('run-btn');
+      btn.disabled = true;
+      btn.textContent = 'Running...';
+      try {
+        const workload = document.getElementById('workload').value;
+        const mode = document.getElementById('mode').value;
+        const res = await fetch('/api/benchmark/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workload, mode, enable_draft: true })
+        });
+        const data = await res.json();
+        document.getElementById('m-ttft').textContent = data.metrics.p95_ttft_ms + ' ms';
+        document.getElementById('m-itg').textContent = data.metrics.p95_itg_ms + ' ms';
+        document.getElementById('m-tps').textContent = data.metrics.tokens_per_sec + ' tok/s';
+        document.getElementById('m-exact').textContent = Math.round(data.exactness.exact_fraction * 100) + '%';
+        document.getElementById('step-count').textContent = data.steps + ' steps';
+
+        const tbody = document.getElementById('timeline-body');
+        tbody.innerHTML = data.timeline.map(row => `
+          <tr class="hover:bg-slate-900/60">
+            <td class="py-1 text-slate-300">${row.step}</td>
+            <td class="py-1 text-slate-400">${row.t_ms}</td>
+            <td class="py-1 text-cyan-400">${row.decode_batch}</td>
+            <td class="py-1 text-amber-300">${row.prefill_chunk}</td>
+            <td class="py-1 text-slate-300">${row.reason}</td>
+          </tr>
+        `).join('');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Execute Replay';
+      }
+    }
+    runBenchmark();
+  </script>
+</body>
+</html>
