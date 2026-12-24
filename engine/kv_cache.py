@@ -51,23 +51,34 @@ class KVCacheManager:
             return cache
         if isinstance(cache, list):
             return [(k[..., :target_seq_len, :], v[..., :target_seq_len, :]) for (k, v) in cache]
+        if hasattr(cache, "layers"):
+            for layer in cache.layers:
+                if layer.keys is not None:
+                    layer.keys = layer.keys[..., :target_seq_len, :]
+                    layer.values = layer.values[..., :target_seq_len, :]
+            return cache
         return cache
 
     @staticmethod
     def to_legacy_tuples(cache: Any) -> List[Tuple[torch.Tensor, torch.Tensor]]:
         if cache is None:
             return []
+        if isinstance(cache, list):
+            return cache
+        if hasattr(cache, "layers"):
+            return [(layer.keys, layer.values) for layer in cache.layers if layer.keys is not None]
         if hasattr(cache, "to_legacy_cache"):
             return list(cache.to_legacy_cache())
         if hasattr(cache, "key_cache") and hasattr(cache, "value_cache"):
             return list(zip(cache.key_cache, cache.value_cache))
-        if isinstance(cache, list):
-            return cache
         return []
 
     @staticmethod
     def from_legacy_tuples(tuples: List[Tuple[torch.Tensor, torch.Tensor]]) -> Any:
         if _has_transformers_cache():
             from transformers.cache_utils import DynamicCache
-            return DynamicCache.from_legacy_cache(tuple(tuples))
+            cache = DynamicCache()
+            for i, (k, v) in enumerate(tuples):
+                cache.update(k, v, i)
+            return cache
         return list(tuples)

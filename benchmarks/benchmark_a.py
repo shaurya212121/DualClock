@@ -59,10 +59,28 @@ def run_trace(
     metrics = summarize_trace_metrics(sorted_reqs, timestamps, steady_ids=steady_ids)
     exactness = verify_exact_outputs(runner, sorted_reqs, outputs)
 
+    request_traces = []
+    for req in sorted_reqs:
+        rid = req["request_id"]
+        t_list = [round(t, 2) for t in timestamps.get(rid, [])]
+        gaps = [t_list[i] - t_list[i - 1] for i in range(1, len(t_list))]
+        request_traces.append(
+            {
+                "request_id": rid,
+                "arrival_ms": float(req["arrival_ms"]),
+                "prompt_len": len(req["prompt_ids"]),
+                "is_steady": bool(steady_ids and rid in steady_ids),
+                "token_times": t_list,
+                "ttft_ms": round(max(0.0, t_list[0] - float(req["arrival_ms"])), 2) if t_list else 0.0,
+                "max_gap_ms": round(max(gaps), 2) if gaps else 0.0,
+            }
+        )
+
     return {
         "mode": mode,
         "metrics": metrics,
         "exactness": exactness,
         "timeline": engine.timeline,
+        "request_traces": request_traces,
         "steps": engine.step_count,
     }

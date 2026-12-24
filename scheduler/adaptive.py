@@ -30,6 +30,7 @@ class ChronoScheduler:
         chunk_controller: Optional[AdaptiveChunkedPrefill] = None,
     ) -> None:
         self.max_active = max_active
+        self._skipped_prefill = False
         self.itg_budget_ms = itg_budget_ms
         self.predictor = predictor or LatencyPredictor()
         self.chunk_controller = chunk_controller or AdaptiveChunkedPrefill()
@@ -85,7 +86,10 @@ class ChronoScheduler:
             if last_emit is not None:
                 max_decode_stall = max(max_decode_stall, now_ms - last_emit)
 
-        if decode_ids and max_decode_stall + decode_cost_ms >= self.itg_budget_ms * 0.85:
+        urgent = max_decode_stall + decode_cost_ms >= self.itg_budget_ms * 0.85
+        # Never skip prefill twice in a row, or new requests can starve.
+        if decode_ids and urgent and not self._skipped_prefill:
+            self._skipped_prefill = True
             # Urgent decode protection: run batched decode first, skip large prefill this step
             return SchedulerDecision(
                 run_decode_batch=True,
@@ -96,6 +100,7 @@ class ChronoScheduler:
                 reason="decode_urgency_guard",
             )
 
+        self._skipped_prefill = False
         return SchedulerDecision(
             run_decode_batch=bool(decode_ids),
             decode_ids=decode_ids,

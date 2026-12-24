@@ -32,7 +32,12 @@ app.add_middleware(
 class RunRequest(BaseModel):
     workload: Literal["burst", "pressure"] = "burst"
     mode: Literal["baseline", "ablation", "optimized"] = "optimized"
-    enable_draft: bool = True
+    enable_draft: bool = False
+
+
+class CompareRequest(BaseModel):
+    workload: Literal["burst", "pressure"] = "pressure"
+    enable_draft: bool = False
 
 
 @app.get("/api/health")
@@ -42,7 +47,7 @@ def health() -> dict:
         "engine": "DualClock",
         "runtime": "cpu_mock",
         "target_model": "Qwen/Qwen2.5-1.5B (FP16)",
-        "draft_model": "Qwen/Qwen2.5-0.5B (FP16)",
+        "draft_model": "Optional (target-only by default)",
     }
 
 
@@ -69,7 +74,35 @@ def run_live_benchmark(req: RunRequest) -> dict:
         "metrics": res["metrics"],
         "exactness": res["exactness"],
         "steps": res["steps"],
-        "timeline": res["timeline"][:60],
+        "timeline": res["timeline"][:80],
+        "request_traces": res["request_traces"],
+    }
+
+
+@app.post("/api/benchmark/compare")
+def compare_all_variants(req: CompareRequest) -> dict:
+    """Run baseline, ablation, and optimized on the exact same workload in one call."""
+    target = MockCausalLM(step_delay_ms=0.5)
+    draft = MockCausalLM(step_delay_ms=0.15) if req.enable_draft else None
+    runner = ModelRunner(target_model=target, device="cpu", draft_model=draft)
+    workloads = build_synthetic_workloads()
+    w = workloads[req.workload]
+
+    variants = {}
+    for mode in ("baseline", "ablation", "optimized"):
+        res = run_trace(runner, w["requests"], mode=mode, steady_ids=w["steady_ids"])
+        variants[mode] = {
+            "metrics": res["metrics"],
+            "exactness": res["exactness"],
+            "steps": res["steps"],
+            "timeline": res["timeline"][:80],
+            "request_traces": res["request_traces"],
+        }
+
+    return {
+        "environment": "cpu_mock",
+        "workload": req.workload,
+        "variants": variants,
     }
 
 

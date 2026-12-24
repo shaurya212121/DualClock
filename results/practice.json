@@ -4,11 +4,11 @@
     "burst": {
       "baseline": {
         "metrics": {
-          "p50_ttft_ms": 237.449,
-          "p95_ttft_ms": 340.708,
-          "p95_itg_ms": 57.144,
-          "makespan_ms": 448.696,
-          "tokens_per_sec": 213.95,
+          "p50_ttft_ms": 133.008,
+          "p95_ttft_ms": 199.937,
+          "p95_itg_ms": 35.922,
+          "makespan_ms": 292.16,
+          "tokens_per_sec": 328.59,
           "total_tokens": 96
         },
         "exactness": {
@@ -21,11 +21,11 @@
       },
       "ablation": {
         "metrics": {
-          "p50_ttft_ms": 164.768,
-          "p95_ttft_ms": 239.563,
-          "p95_itg_ms": 41.509,
-          "makespan_ms": 319.542,
-          "tokens_per_sec": 300.43,
+          "p50_ttft_ms": 113.123,
+          "p95_ttft_ms": 181.855,
+          "p95_itg_ms": 35.496,
+          "makespan_ms": 262.769,
+          "tokens_per_sec": 365.34,
           "total_tokens": 96
         },
         "exactness": {
@@ -38,11 +38,11 @@
       },
       "optimized": {
         "metrics": {
-          "p50_ttft_ms": 112.84,
-          "p95_ttft_ms": 257.585,
-          "p95_itg_ms": 36.898,
-          "makespan_ms": 354.771,
-          "tokens_per_sec": 270.6,
+          "p50_ttft_ms": 110.349,
+          "p95_ttft_ms": 250.948,
+          "p95_itg_ms": 19.45,
+          "makespan_ms": 306.515,
+          "tokens_per_sec": 313.2,
           "total_tokens": 96
         },
         "exactness": {
@@ -57,11 +57,11 @@
     "pressure": {
       "baseline": {
         "metrics": {
-          "p50_ttft_ms": 42.991,
-          "p95_ttft_ms": 184.314,
-          "p95_itg_ms": 45.071,
-          "makespan_ms": 267.286,
-          "tokens_per_sec": 359.17,
+          "p50_ttft_ms": 44.172,
+          "p95_ttft_ms": 209.123,
+          "p95_itg_ms": 84.464,
+          "makespan_ms": 290.567,
+          "tokens_per_sec": 330.39,
           "total_tokens": 96
         },
         "exactness": {
@@ -74,11 +74,11 @@
       },
       "ablation": {
         "metrics": {
-          "p50_ttft_ms": 40.636,
-          "p95_ttft_ms": 176.039,
-          "p95_itg_ms": 38.73,
-          "makespan_ms": 253.286,
-          "tokens_per_sec": 379.02,
+          "p50_ttft_ms": 35.961,
+          "p95_ttft_ms": 126.597,
+          "p95_itg_ms": 31.514,
+          "makespan_ms": 188.401,
+          "tokens_per_sec": 509.55,
           "total_tokens": 96
         },
         "exactness": {
@@ -91,11 +91,11 @@
       },
       "optimized": {
         "metrics": {
-          "p50_ttft_ms": 50.098,
-          "p95_ttft_ms": 246.856,
-          "p95_itg_ms": 15.666,
-          "makespan_ms": 273.808,
-          "tokens_per_sec": 350.61,
+          "p50_ttft_ms": 45.121,
+          "p95_ttft_ms": 204.694,
+          "p95_itg_ms": 12.682,
+          "makespan_ms": 226.76,
+          "tokens_per_sec": 423.35,
           "total_tokens": 96
         },
         "exactness": {

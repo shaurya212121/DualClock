@@ -53,6 +53,9 @@ class MockCausalLM:
         if self.step_delay_ms > 0:
             time.sleep(self.step_delay_ms / 1000.0)
 
+        if hasattr(past_key_values, "layers"):
+            past_key_values = [(l.keys, l.values) for l in past_key_values.layers if l.keys is not None]
+
         bsz, seq_len = input_ids.shape
         device = input_ids.device
 

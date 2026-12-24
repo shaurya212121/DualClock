@@ -105,14 +105,44 @@ def test_speculative_decode_exact_rollback_with_mismatched_draft() -> None:
     assert emitted["spec1"] == expected
 
 
-def test_chrono_scheduler_decode_urgency_guard() -> None:
+def test_chrono_scheduler_decode_urgency_guard_no_double_skip() -> None:
     sched = ChronoScheduler(itg_budget_ms=40.0)
-    dec = {"d1": {"last_emit_ms": 10.0, "remaining_tokens": 5}}
-    pref = {"p1": {"remaining_prompt": 500, "arrival_ms": 40.0}}
-    decision = sched.decide(now_ms=42.0, decode_states=dec, prefill_states=pref)
-    assert decision.run_decode_batch is True
-    assert decision.run_prefill is False
-    assert decision.reason == "decode_urgency_guard"
+    dec = {"d1": {"last_emit_ms": 0.0, "remaining_tokens": 5}}
+    pref = {"p1": {"remaining_prompt": 500, "arrival_ms": 0.0}}
+
+    # Step 1: urgent -> skips prefill once
+    d1 = sched.decide(now_ms=45.0, decode_states=dec, prefill_states=pref)
+    assert d1.run_decode_batch is True
+    assert d1.run_prefill is False
+    assert d1.reason == "decode_urgency_guard"
+
+    # Step 2: still urgent -> must NOT skip prefill twice in a row (no starvation)
+    d2 = sched.decide(now_ms=90.0, decode_states=dec, prefill_states=pref)
+    assert d2.run_decode_batch is True
+    assert d2.run_prefill is True
+    assert d2.prefill_id == "p1"
+
+
+def test_kv_cache_layers_interface() -> None:
+    import torch
+    from dataclasses import dataclass as dc
+    from engine.kv_cache import KVCacheManager
+
+    @dc
+    class FakeLayer:
+        keys: torch.Tensor
+        values: torch.Tensor
+
+    class FakeDynamicCache5x:
+        def __init__(self, layers):
+            self.layers = layers
+
+    fake = FakeDynamicCache5x([FakeLayer(torch.ones(1, 2, 5, 4), torch.ones(1, 2, 5, 4))])
+    tuples = KVCacheManager.to_legacy_tuples(fake)
+    assert len(tuples) == 1 and tuples[0][0].shape[-2] == 5
+
+    KVCacheManager.rollback(fake, 3)
+    assert fake.layers[0].keys.shape[-2] == 3
 
 
 def test_trace_replay_baseline_ablation_optimized_exactness() -> None:
@@ -147,3 +177,10 @@ def test_fastapi_endpoints() -> None:
     body = r_run.json()
     assert body["exactness"]["exact_fraction"] == 1.0
     assert len(body["timeline"]) > 0
+
+    r_cmp = client.post("/api/benchmark/compare", json={"workload": "pressure", "enable_draft": False})
+    assert r_cmp.status_code == 200
+    cmp_body = r_cmp.json()
+    for mode in ("baseline", "ablation", "optimized"):
+        assert cmp_body["variants"][mode]["exactness"]["exact_fraction"] == 1.0
+        assert len(cmp_body["variants"][mode]["request_traces"]) == 6
