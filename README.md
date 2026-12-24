@@ -1,6 +1,6 @@
-# ChronoServe — Dual-Clock LLM Inference Engine & Control Centre
+# DualClock — Dual-Clock LLM Inference Engine & Control Centre
 
-**ChronoServe** is a modular, latency-aware LLM inference engine built for the **IICPC Winter AI Hackathon '26 (Track 1: Drafts on Two Clocks)**. It optimizes the fundamental trade-off between **Time to First Token (TTFT)** on burst arrivals and **Inter-Token Gap (ITG)** on active streaming requests on a single NVIDIA T4 GPU while preserving **100% exact greedy output** against `Qwen/Qwen2.5-1.5B` (FP16).
+**DualClock** is a modular, latency-aware LLM inference engine built for the **IICPC Winter AI Hackathon '26 (Track 1: Drafts on Two Clocks)**. It optimizes the fundamental trade-off between **Time to First Token (TTFT)** on burst arrivals and **Inter-Token Gap (ITG)** on active streaming requests on a single NVIDIA T4 GPU while preserving **100% exact greedy output** against `Qwen/Qwen2.5-1.5B` (FP16).
 
 ---
 

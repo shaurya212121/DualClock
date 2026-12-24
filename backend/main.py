@@ -20,7 +20,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_HTML = ROOT_DIR / "frontend" / "index.html"
 PRACTICE_JSON = ROOT_DIR / "results" / "practice.json"
 
-app = FastAPI(title="ChronoServe Control Centre", version="1.0.0")
+app = FastAPI(title="DualClock Control Centre", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -39,7 +39,7 @@ class RunRequest(BaseModel):
 def health() -> dict:
     return {
         "status": "online",
-        "engine": "ChronoServe",
+        "engine": "DualClock",
         "runtime": "cpu_mock",
         "target_model": "Qwen/Qwen2.5-1.5B (FP16)",
         "draft_model": "Qwen/Qwen2.5-0.5B (FP16)",
