@@ -80,9 +80,9 @@ def test_batched_decode_matches_single_oracle() -> None:
 
 
 def test_adaptive_chunk_sizes() -> None:
-    ctrl = AdaptiveChunkedPrefill(min_chunk=32, default_chunk=128, max_chunk=512)
-    assert ctrl.choose_chunk_size(400, active_decodes=4, waiting_prefills=1) == 32
-    assert ctrl.choose_chunk_size(400, active_decodes=1, waiting_prefills=1) == 64
+    ctrl = AdaptiveChunkedPrefill(min_chunk=64, default_chunk=256, max_chunk=512)
+    assert ctrl.choose_chunk_size(400, active_decodes=4, waiting_prefills=1) == 64
+    assert ctrl.choose_chunk_size(400, active_decodes=1, waiting_prefills=1) == 256
     assert ctrl.choose_chunk_size(400, active_decodes=0, waiting_prefills=1) == 400
 
 

@@ -8,8 +8,8 @@ class AdaptiveChunkedPrefill:
 
     def __init__(
         self,
-        min_chunk: int = 32,
-        default_chunk: int = 128,
+        min_chunk: int = 64,
+        default_chunk: int = 256,
         max_chunk: int = 512,
     ) -> None:
         self.min_chunk = min_chunk
@@ -22,12 +22,10 @@ class AdaptiveChunkedPrefill:
         active_decodes: int,
         waiting_prefills: int,
     ) -> int:
-        """Shrink prefill chunk when active decode streams risk ITG stalls; expand in pure burst."""
+        """Shrink prefill chunk when >=4 decode streams risk ITG stalls; keep 256 for low decode concurrency."""
         if active_decodes >= 4:
             target = self.min_chunk
         elif active_decodes >= 1:
-            target = 64
-        elif waiting_prefills >= 2:
             target = self.default_chunk
         else:
             target = self.max_chunk
