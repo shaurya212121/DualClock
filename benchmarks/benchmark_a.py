@@ -13,6 +13,39 @@ from engine.inference import ChronoEngine
 from engine.model import ModelRunner
 
 
+def _strip_request(req: dict, arrival_override: Optional[float] = None) -> dict:
+    """Return a clean Request dict without cohort metadata such as `steady`."""
+    return {
+        "request_id": str(req["request_id"]),
+        "arrival_ms": float(arrival_override if arrival_override is not None else req["arrival_ms"]),
+        "prompt_ids": list(req["prompt_ids"]),
+        "output_tokens": int(req["output_tokens"]),
+    }
+
+
+def run_official_warmup(
+    runner: ModelRunner,
+    mode: Literal["baseline", "ablation", "optimized"],
+    eos_id: int = 0,
+    max_active: int = 8,
+) -> None:
+    """Run the official two-request warmup (32x17 and 160x21, 3 tokens each) on a fresh engine."""
+    warmup_reqs = [
+        {"request_id": "warmup_1", "arrival_ms": 0.0, "prompt_ids": [17] * 32, "output_tokens": 3},
+        {"request_id": "warmup_2", "arrival_ms": 0.0, "prompt_ids": [21] * 160, "output_tokens": 3},
+    ]
+    engine = ChronoEngine(
+        runner=runner,
+        eos_id=eos_id,
+        max_active=max_active,
+        mode=mode,
+        enable_speculative=False,
+    )
+    engine.step(warmup_reqs, lambda _rid, _tok: None)
+    while engine.has_work():
+        engine.step([], lambda _rid, _tok: None)
+
+
 def run_trace(
     runner: ModelRunner,
     requests: List[dict],
@@ -23,11 +56,12 @@ def run_trace(
 ) -> Dict[str, object]:
     """Replay a timed request trace through ChronoEngine and collect metrics, records & exactness.
 
-    For Streaming Pressure (when `steady_ids` is provided):
-    - Steady streams are released at their own `arrival_ms` (typically 0).
-    - Non-steady requests are held until the first 4th-token commit among steady streams,
-      which sets `trigger_ms`, and each non-steady request is scheduled at
-      `trigger_ms + req["arrival_ms"]` per evaluation.md.
+    - Strips `steady` and any extra cohort fields before passing requests to `engine.step()`.
+    - For Streaming Pressure (when `steady_ids` is provided):
+      - Steady streams are released at their own `arrival_ms` (0).
+      - Non-steady requests are held until the first 4th-token commit among steady streams,
+        which sets `trigger_ms`, and each non-steady request is scheduled at
+        `trigger_ms + req["arrival_ms"]`.
     """
     use_cuda = runner.device.startswith("cuda") and torch.cuda.is_available()
     if use_cuda:
@@ -79,7 +113,7 @@ def run_trace(
         arrivals: List[dict] = []
 
         while init_idx < len(initial_reqs) and float(initial_reqs[init_idx]["arrival_ms"]) <= now_ms:
-            arrivals.append(initial_reqs[init_idx])
+            arrivals.append(_strip_request(initial_reqs[init_idx]))
             init_idx += 1
 
         if trigger_ms is not None:
@@ -87,15 +121,12 @@ def run_trace(
                 dr = deferred_reqs[def_idx]
                 sched = scheduled_arrivals[dr["request_id"]]
                 if sched <= now_ms:
-                    arr_copy = dict(dr)
-                    arr_copy["arrival_ms"] = sched
-                    arrivals.append(arr_copy)
+                    arrivals.append(_strip_request(dr, arrival_override=sched))
                     def_idx += 1
                 else:
                     break
 
         if not arrivals and not engine.has_work():
-            # Fast-forward to next pending release if engine is idle
             next_t: Optional[float] = None
             if init_idx < len(initial_reqs):
                 next_t = float(initial_reqs[init_idx]["arrival_ms"])
@@ -111,8 +142,8 @@ def run_trace(
 
         engine.step(arrivals, emit)
 
-    peak_gpu_mb = (
-        round(torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2) if use_cuda else 0.0
+    peak_allocated_mib = (
+        round(torch.cuda.max_memory_allocated() / (2 ** 20), 2) if use_cuda else 0.0
     )
 
     metrics = summarize_trace_metrics(
@@ -121,14 +152,21 @@ def run_trace(
     exactness = verify_exact_outputs(runner, requests, outputs)
 
     request_traces = []
-    records = []
+    token_ids_map: Dict[str, List[int]] = {}
+    scheduled_arrival_map: Dict[str, float] = {}
+    commit_ms_map: Dict[str, List[float]] = {}
+
     for req in requests:
         rid = req["request_id"]
         t_list = [round(t, 3) for t in timestamps.get(rid, [])]
-        tok_ids = outputs.get(rid, [])
+        tok_ids = list(outputs.get(rid, []))
         sched_ms = round(scheduled_arrivals.get(rid, float(req["arrival_ms"])), 3)
         gaps = [t_list[i] - t_list[i - 1] for i in range(1, len(t_list))]
         is_steady = bool(rid in steady_set)
+
+        token_ids_map[rid] = tok_ids
+        scheduled_arrival_map[rid] = sched_ms
+        commit_ms_map[rid] = t_list
 
         request_traces.append(
             {
@@ -141,24 +179,17 @@ def run_trace(
                 "max_gap_ms": round(max(gaps), 3) if gaps else 0.0,
             }
         )
-        records.append(
-            {
-                "request_id": rid,
-                "steady": is_steady,
-                "scheduled_arrival_ms": sched_ms,
-                "token_ids": tok_ids,
-                "commit_ms": t_list,
-            }
-        )
 
     return {
         "mode": mode,
         "metrics": metrics,
         "exactness": exactness,
-        "peak_gpu_memory_mb": peak_gpu_mb,
+        "peak_allocated_mib": peak_allocated_mib,
+        "token_ids": token_ids_map,
+        "scheduled_arrival_ms": scheduled_arrival_map,
+        "commit_ms": commit_ms_map,
         "trigger_ms": round(trigger_ms, 3) if trigger_ms is not None else None,
         "timeline": engine.timeline,
         "request_traces": request_traces,
-        "records": records,
         "steps": engine.step_count,
     }

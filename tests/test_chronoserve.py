@@ -190,19 +190,89 @@ def test_streaming_pressure_fourth_token_trigger() -> None:
     target = MockCausalLM(step_delay_ms=0.2)
     runner = ModelRunner(target, "cpu")
     reqs = [
-        {"request_id": "s0", "arrival_ms": 0.0, "prompt_ids": [1, 2, 3, 4], "output_tokens": 8},
-        {"request_id": "p0", "arrival_ms": 0.0, "prompt_ids": [10, 11, 12, 13], "output_tokens": 4},
-        {"request_id": "p1", "arrival_ms": 5.0, "prompt_ids": [20, 21, 22, 23], "output_tokens": 4},
+        {"request_id": "s0", "arrival_ms": 0.0, "prompt_ids": [1, 2, 3, 4], "output_tokens": 8, "steady": True},
+        {"request_id": "p0", "arrival_ms": 0.0, "prompt_ids": [10, 11, 12, 13], "output_tokens": 4, "steady": False},
+        {"request_id": "p1", "arrival_ms": 5.0, "prompt_ids": [20, 21, 22, 23], "output_tokens": 4, "steady": False},
     ]
     res = run_trace(runner, reqs, mode="optimized", steady_ids=["s0"])
     assert res["exactness"]["exact_fraction"] == 1.0
     assert res["trigger_ms"] is not None
 
-    rec_by_id = {r["request_id"]: r for r in res["records"]}
-    s0_fourth_commit = rec_by_id["s0"]["commit_ms"][3]
+    s0_fourth_commit = res["commit_ms"]["s0"][3]
     assert abs(res["trigger_ms"] - s0_fourth_commit) < 0.01
-    assert abs(rec_by_id["p0"]["scheduled_arrival_ms"] - s0_fourth_commit) < 0.01
-    assert abs(rec_by_id["p1"]["scheduled_arrival_ms"] - (s0_fourth_commit + 5.0)) < 0.01
-    assert rec_by_id["p0"]["commit_ms"][0] >= rec_by_id["p0"]["scheduled_arrival_ms"]
-    assert len(rec_by_id["s0"]["token_ids"]) == 8
-    assert len(rec_by_id["s0"]["commit_ms"]) == 8
+    assert abs(res["scheduled_arrival_ms"]["p0"] - s0_fourth_commit) < 0.01
+    assert abs(res["scheduled_arrival_ms"]["p1"] - (s0_fourth_commit + 5.0)) < 0.01
+    assert res["commit_ms"]["p0"][0] >= res["scheduled_arrival_ms"]["p0"]
+    assert len(res["token_ids"]["s0"]) == 8
+    assert len(res["commit_ms"]["s0"]) == 8
+    assert res["peak_allocated_mib"] == 0.0
+
+
+def test_steady_label_stripped_before_engine_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    import benchmarks.benchmark_a as ba
+
+    seen_keys = []
+    orig_step = ba.ChronoEngine.step
+
+    def spy_step(self, arrivals, emit):
+        for a in arrivals:
+            seen_keys.append(set(a.keys()))
+        return orig_step(self, arrivals, emit)
+
+    monkeypatch.setattr(ba.ChronoEngine, "step", spy_step)
+    runner = ModelRunner(MockCausalLM(), "cpu")
+    reqs = [
+        {"request_id": "s0", "arrival_ms": 0.0, "prompt_ids": [1, 2, 3, 4], "output_tokens": 5, "steady": True},
+        {"request_id": "p0", "arrival_ms": 0.0, "prompt_ids": [5, 6, 7, 8], "output_tokens": 2, "steady": False},
+    ]
+    run_trace(runner, reqs, mode="optimized", steady_ids=["s0"])
+    assert len(seen_keys) == 2
+    for keys in seen_keys:
+        assert "steady" not in keys
+        assert keys == {"request_id", "arrival_ms", "prompt_ids", "output_tokens"}
+
+
+def test_official_two_request_warmup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.benchmark_a import run_official_warmup
+    import benchmarks.benchmark_a as ba
+
+    captured = []
+    orig_step = ba.ChronoEngine.step
+
+    def spy_step(self, arrivals, emit):
+        if arrivals:
+            captured.extend(arrivals)
+        return orig_step(self, arrivals, emit)
+
+    monkeypatch.setattr(ba.ChronoEngine, "step", spy_step)
+    runner = ModelRunner(MockCausalLM(), "cpu")
+    run_official_warmup(runner, mode="optimized")
+
+    assert len(captured) == 2
+    assert captured[0]["prompt_ids"] == [17] * 32 and captured[0]["output_tokens"] == 3
+    assert captured[1]["prompt_ids"] == [21] * 160 and captured[1]["output_tokens"] == 3
+
+
+def test_practice_runner_official_schema(tmp_path) -> None:
+    import json
+    import sys
+    from benchmarks import run_practice
+
+    out_file = tmp_path / "practice_cpu_mock.json"
+    old_argv = sys.argv
+    try:
+        sys.argv = ["run_practice", "--mode", "mock", "--trials", "3", "--out", str(out_file)]
+        run_practice.main()
+    finally:
+        sys.argv = old_argv
+
+    data = json.loads(out_file.read_text(encoding="utf-8"))
+    env = data["environment"]
+    assert set(env.keys()) == {"gpu", "torch", "transformers", "target_revision"}
+    for wl in ("burst", "pressure"):
+        for var in ("baseline", "optimized", "ablation"):
+            entry = data["workloads"][wl][var]
+            assert len(entry["trials"]) == 3
+            for tr in entry["trials"]:
+                assert "peak_allocated_mib" in tr
+                assert set(tr["token_ids"].keys()) == set(tr["scheduled_arrival_ms"].keys()) == set(tr["commit_ms"].keys())

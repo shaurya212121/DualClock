@@ -19,6 +19,7 @@ from engine.model import MockCausalLM, ModelRunner
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_HTML = ROOT_DIR / "frontend" / "index.html"
 PRACTICE_JSON = ROOT_DIR / "results" / "practice.json"
+PRACTICE_MOCK_JSON = ROOT_DIR / "results" / "practice_cpu_mock.json"
 
 app = FastAPI(title="DualClock Control Centre", version="1.0.0")
 app.add_middleware(
@@ -53,10 +54,11 @@ def health() -> dict:
 
 @app.get("/api/benchmark/practice")
 def get_practice_results() -> dict:
-    if PRACTICE_JSON.exists():
-        with open(PRACTICE_JSON, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {"environment": "cpu_mock", "workloads": {}}
+    for p in (PRACTICE_JSON, PRACTICE_MOCK_JSON):
+        if p.exists():
+            with open(p, "r", encoding="utf-8") as f:
+                return json.load(f)
+    return {"environment": {"gpu": "cpu_mock"}, "workloads": {}}
 
 
 @app.post("/api/benchmark/run")

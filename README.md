@@ -46,13 +46,21 @@ chronoserve (IICPC)/
 python -m pytest tests/ -v
 ```
 
-### 2. Run Local Practice Benchmark (CPU Simulation / T4 GPU)
+### 2. Run Official T4 Practice Reproduction (`results/practice.json`)
+On a **Google Colab NVIDIA T4** runtime (or run `notebooks/DualClock_Colab_T4.ipynb`):
 ```bash
-python -m benchmarks.run_practice --mode mock --out results/practice.json
+python official_kit/drafts-on-two-clocks/benchmark/setup_t4.py
+python official_kit/drafts-on-two-clocks/benchmark/prepare_inputs.py --out public-inputs.json
+python -m benchmarks.run_practice --mode t4 --inputs public-inputs.json --trials 3 --out results/practice.json
 ```
 
-### 3. Launch ChronoServe Control Centre
+### 3. Run Local CPU Mock Benchmark (Separate Output)
 ```bash
-uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+python -m benchmarks.run_practice --mode mock --trials 3 --out results/practice_cpu_mock.json
 ```
-Open `http://127.0.0.1:8000` in your browser.
+
+### 4. Launch DualClock Control Centre
+```bash
+uvicorn backend.main:app --host 127.0.0.1 --port 8015 --reload
+```
+Open `http://127.0.0.1:8015` in your browser.
