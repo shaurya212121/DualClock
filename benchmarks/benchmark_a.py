@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import Dict, List, Literal, Tuple
+from typing import Dict, List, Literal, Optional
+
+import torch
 
 from benchmarks.correctness import verify_exact_outputs
 from benchmarks.profiler import summarize_trace_metrics
@@ -19,7 +21,18 @@ def run_trace(
     max_active: int = 8,
     steady_ids: List[str] | None = None,
 ) -> Dict[str, object]:
-    """Replay a timed request trace through ChronoEngine and collect metrics + exactness."""
+    """Replay a timed request trace through ChronoEngine and collect metrics, records & exactness.
+
+    For Streaming Pressure (when `steady_ids` is provided):
+    - Steady streams are released at their own `arrival_ms` (typically 0).
+    - Non-steady requests are held until the first 4th-token commit among steady streams,
+      which sets `trigger_ms`, and each non-steady request is scheduled at
+      `trigger_ms + req["arrival_ms"]` per evaluation.md.
+    """
+    use_cuda = runner.device.startswith("cuda") and torch.cuda.is_available()
+    if use_cuda:
+        torch.cuda.reset_peak_memory_stats()
+
     engine = ChronoEngine(
         runner=runner,
         eos_id=eos_id,
@@ -28,51 +41,113 @@ def run_trace(
         enable_speculative=(mode == "optimized" and runner.draft is not None),
     )
 
-    sorted_reqs = sorted(requests, key=lambda r: float(r["arrival_ms"]))
-    outputs: Dict[str, List[int]] = {r["request_id"]: [] for r in sorted_reqs}
-    timestamps: Dict[str, List[float]] = {r["request_id"]: [] for r in sorted_reqs}
+    steady_set = set(steady_ids) if steady_ids else set()
+    has_trigger = bool(steady_set)
 
+    initial_reqs = sorted(
+        [r for r in requests if (not has_trigger or r["request_id"] in steady_set)],
+        key=lambda r: float(r["arrival_ms"]),
+    )
+    deferred_reqs = sorted(
+        [r for r in requests if (has_trigger and r["request_id"] not in steady_set)],
+        key=lambda r: float(r["arrival_ms"]),
+    )
+
+    outputs: Dict[str, List[int]] = {r["request_id"]: [] for r in requests}
+    timestamps: Dict[str, List[float]] = {r["request_id"]: [] for r in requests}
+    scheduled_arrivals: Dict[str, float] = {
+        r["request_id"]: float(r["arrival_ms"]) for r in initial_reqs
+    }
+
+    trigger_ms: Optional[float] = None
     t0 = time.perf_counter()
 
     def emit(rid: str, tok: int) -> None:
+        nonlocal trigger_ms
         now_ms = (time.perf_counter() - t0) * 1000.0
         outputs[rid].append(tok)
         timestamps[rid].append(now_ms)
+        if has_trigger and trigger_ms is None and rid in steady_set and len(outputs[rid]) == 4:
+            trigger_ms = now_ms
+            for r in deferred_reqs:
+                scheduled_arrivals[r["request_id"]] = trigger_ms + float(r["arrival_ms"])
 
-    idx = 0
-    while idx < len(sorted_reqs) or engine.has_work():
+    init_idx = 0
+    def_idx = 0
+    while init_idx < len(initial_reqs) or (has_trigger and def_idx < len(deferred_reqs)) or engine.has_work():
         now_ms = (time.perf_counter() - t0) * 1000.0
         arrivals: List[dict] = []
-        while idx < len(sorted_reqs) and float(sorted_reqs[idx]["arrival_ms"]) <= now_ms:
-            arrivals.append(sorted_reqs[idx])
-            idx += 1
 
-        if not arrivals and not engine.has_work() and idx < len(sorted_reqs):
-            # Fast-forward sleep to next arrival (clamped for fast CPU unit tests)
-            wait_ms = max(0.0, float(sorted_reqs[idx]["arrival_ms"]) - now_ms)
-            time.sleep(min(wait_ms / 1000.0, 0.005))
-            arrivals.append(sorted_reqs[idx])
-            idx += 1
+        while init_idx < len(initial_reqs) and float(initial_reqs[init_idx]["arrival_ms"]) <= now_ms:
+            arrivals.append(initial_reqs[init_idx])
+            init_idx += 1
+
+        if trigger_ms is not None:
+            while def_idx < len(deferred_reqs):
+                dr = deferred_reqs[def_idx]
+                sched = scheduled_arrivals[dr["request_id"]]
+                if sched <= now_ms:
+                    arr_copy = dict(dr)
+                    arr_copy["arrival_ms"] = sched
+                    arrivals.append(arr_copy)
+                    def_idx += 1
+                else:
+                    break
+
+        if not arrivals and not engine.has_work():
+            # Fast-forward to next pending release if engine is idle
+            next_t: Optional[float] = None
+            if init_idx < len(initial_reqs):
+                next_t = float(initial_reqs[init_idx]["arrival_ms"])
+            elif trigger_ms is not None and def_idx < len(deferred_reqs):
+                next_t = scheduled_arrivals[deferred_reqs[def_idx]["request_id"]]
+
+            if next_t is not None:
+                wait_ms = max(0.0, next_t - now_ms)
+                time.sleep(min(wait_ms / 1000.0, 0.005))
+                continue
+            else:
+                break
 
         engine.step(arrivals, emit)
 
-    metrics = summarize_trace_metrics(sorted_reqs, timestamps, steady_ids=steady_ids)
-    exactness = verify_exact_outputs(runner, sorted_reqs, outputs)
+    peak_gpu_mb = (
+        round(torch.cuda.max_memory_allocated() / (1024.0 * 1024.0), 2) if use_cuda else 0.0
+    )
+
+    metrics = summarize_trace_metrics(
+        requests, timestamps, steady_ids=steady_ids, scheduled_arrivals=scheduled_arrivals
+    )
+    exactness = verify_exact_outputs(runner, requests, outputs)
 
     request_traces = []
-    for req in sorted_reqs:
+    records = []
+    for req in requests:
         rid = req["request_id"]
-        t_list = [round(t, 2) for t in timestamps.get(rid, [])]
+        t_list = [round(t, 3) for t in timestamps.get(rid, [])]
+        tok_ids = outputs.get(rid, [])
+        sched_ms = round(scheduled_arrivals.get(rid, float(req["arrival_ms"])), 3)
         gaps = [t_list[i] - t_list[i - 1] for i in range(1, len(t_list))]
+        is_steady = bool(rid in steady_set)
+
         request_traces.append(
             {
                 "request_id": rid,
-                "arrival_ms": float(req["arrival_ms"]),
+                "arrival_ms": sched_ms,
                 "prompt_len": len(req["prompt_ids"]),
-                "is_steady": bool(steady_ids and rid in steady_ids),
+                "is_steady": is_steady,
                 "token_times": t_list,
-                "ttft_ms": round(max(0.0, t_list[0] - float(req["arrival_ms"])), 2) if t_list else 0.0,
-                "max_gap_ms": round(max(gaps), 2) if gaps else 0.0,
+                "ttft_ms": round(max(0.0, t_list[0] - sched_ms), 3) if t_list else 0.0,
+                "max_gap_ms": round(max(gaps), 3) if gaps else 0.0,
+            }
+        )
+        records.append(
+            {
+                "request_id": rid,
+                "steady": is_steady,
+                "scheduled_arrival_ms": sched_ms,
+                "token_ids": tok_ids,
+                "commit_ms": t_list,
             }
         )
 
@@ -80,7 +155,10 @@ def run_trace(
         "mode": mode,
         "metrics": metrics,
         "exactness": exactness,
+        "peak_gpu_memory_mb": peak_gpu_mb,
+        "trigger_ms": round(trigger_ms, 3) if trigger_ms is not None else None,
         "timeline": engine.timeline,
         "request_traces": request_traces,
+        "records": records,
         "steps": engine.step_count,
     }

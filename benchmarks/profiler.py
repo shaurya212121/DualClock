@@ -18,6 +18,7 @@ def summarize_trace_metrics(
     requests: List[dict],
     commit_timestamps: Dict[str, List[float]],
     steady_ids: List[str] | None = None,
+    scheduled_arrivals: Dict[str, float] | None = None,
 ) -> Dict[str, float]:
     """Compute p50/p95 TTFT, p95 worst ITG, makespan, and throughput."""
     ttfts: List[float] = []
@@ -30,9 +31,10 @@ def summarize_trace_metrics(
         times = commit_timestamps.get(rid, [])
         if not times:
             continue
+        arr_ms = scheduled_arrivals[rid] if (scheduled_arrivals and rid in scheduled_arrivals) else float(req["arrival_ms"])
         total_tokens += len(times)
         all_times.extend(times)
-        ttft = max(0.0, times[0] - float(req["arrival_ms"]))
+        ttft = max(0.0, times[0] - arr_ms)
         ttfts.append(ttft)
 
         if len(times) > 1:
@@ -44,7 +46,10 @@ def summarize_trace_metrics(
         if steady_ids is None or rid in steady_ids:
             worst_itgs.append(max_gap)
 
-    earliest_arrival = min((float(r["arrival_ms"]) for r in requests), default=0.0)
+    if scheduled_arrivals:
+        earliest_arrival = min(scheduled_arrivals.values(), default=0.0)
+    else:
+        earliest_arrival = min((float(r["arrival_ms"]) for r in requests), default=0.0)
     makespan = (max(all_times) - earliest_arrival) if all_times else 0.0
     tps = (total_tokens / (makespan / 1000.0)) if makespan > 0 else 0.0
 

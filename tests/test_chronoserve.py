@@ -184,3 +184,25 @@ def test_fastapi_endpoints() -> None:
     for mode in ("baseline", "ablation", "optimized"):
         assert cmp_body["variants"][mode]["exactness"]["exact_fraction"] == 1.0
         assert len(cmp_body["variants"][mode]["request_traces"]) == 6
+
+
+def test_streaming_pressure_fourth_token_trigger() -> None:
+    target = MockCausalLM(step_delay_ms=0.2)
+    runner = ModelRunner(target, "cpu")
+    reqs = [
+        {"request_id": "s0", "arrival_ms": 0.0, "prompt_ids": [1, 2, 3, 4], "output_tokens": 8},
+        {"request_id": "p0", "arrival_ms": 0.0, "prompt_ids": [10, 11, 12, 13], "output_tokens": 4},
+        {"request_id": "p1", "arrival_ms": 5.0, "prompt_ids": [20, 21, 22, 23], "output_tokens": 4},
+    ]
+    res = run_trace(runner, reqs, mode="optimized", steady_ids=["s0"])
+    assert res["exactness"]["exact_fraction"] == 1.0
+    assert res["trigger_ms"] is not None
+
+    rec_by_id = {r["request_id"]: r for r in res["records"]}
+    s0_fourth_commit = rec_by_id["s0"]["commit_ms"][3]
+    assert abs(res["trigger_ms"] - s0_fourth_commit) < 0.01
+    assert abs(rec_by_id["p0"]["scheduled_arrival_ms"] - s0_fourth_commit) < 0.01
+    assert abs(rec_by_id["p1"]["scheduled_arrival_ms"] - (s0_fourth_commit + 5.0)) < 0.01
+    assert rec_by_id["p0"]["commit_ms"][0] >= rec_by_id["p0"]["scheduled_arrival_ms"]
+    assert len(rec_by_id["s0"]["token_ids"]) == 8
+    assert len(rec_by_id["s0"]["commit_ms"]) == 8
